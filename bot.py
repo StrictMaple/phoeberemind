@@ -352,37 +352,191 @@ class _UpdateController(QObject):
 
 
 def _show_update_question(latest_version, release_notes):
-    """在 Qt 主執行緒顯示更新詢問"""
+    """顯示美化後的更新詢問視窗；更新內容使用 GitHub Release 自動產生的說明"""
     try:
-        from PySide6.QtWidgets import QMessageBox
+        from PySide6.QtWidgets import QTextBrowser
 
-        box = QMessageBox()
-        box.setWindowTitle(APP_NAME)
-        box.setIcon(QMessageBox.Icon.Information)
-        box.setText("發現新版本")
-        box.setInformativeText(
-            f"目前版本：{APP_VERSION}\n"
-            f"最新版本：{latest_version}\n\n"
-            f"最新版本更新內容：\n"
-            f"{release_notes or '無更新說明'}\n\n"
-            "是否現在更新？"
+        dialog = QDialog()
+        dialog.setWindowTitle(f"{APP_NAME}｜版本更新")
+        dialog.setWindowIcon(QIcon(os.path.join(BASE_DIR, "1.png")))
+        dialog.setWindowFlags(
+            dialog.windowFlags() & ~Qt.WindowContextHelpButtonHint
         )
+        dialog.setFixedSize(500, 460)
 
-        update_button = box.addButton(
-            "立即更新",
-            QMessageBox.ButtonRole.AcceptRole
-        )
-        box.addButton(
-            "稍後",
-            QMessageBox.ButtonRole.RejectRole
-        )
+        dialog.setStyleSheet("""
+            QDialog {
+                background: #f5f7fb;
+                color: #263247;
+                font-family: "Microsoft JhengHei";
+            }
+            QLabel#title {
+                color: #ffffff;
+                font-size: 21px;
+                font-weight: 700;
+            }
+            QLabel#subtitle {
+                color: #e7edff;
+                font-size: 10pt;
+            }
+            QFrame#hero {
+                background: #5369c8;
+                border: none;
+                border-radius: 14px;
+            }
+            QFrame#versionCard, QFrame#notesCard {
+                background: #ffffff;
+                border: 1px solid #e4e9f2;
+                border-radius: 12px;
+            }
+            QLabel#muted {
+                color: #7d899d;
+                font-size: 9pt;
+            }
+            QLabel#version {
+                color: #34466f;
+                font-size: 11pt;
+                font-weight: 700;
+            }
+            QLabel#sectionTitle {
+                color: #34415a;
+                font-size: 10pt;
+                font-weight: 700;
+            }
+            QTextBrowser {
+                background: transparent;
+                border: none;
+                color: #46536a;
+                font-size: 9pt;
+                selection-background-color: #dce5ff;
+            }
+            QLabel#question {
+                color: #536078;
+                font-size: 10pt;
+                font-weight: 600;
+            }
+            QPushButton {
+                min-width: 94px;
+                min-height: 34px;
+                border-radius: 8px;
+                padding: 0 14px;
+                font-size: 9pt;
+                font-weight: 600;
+            }
+            QPushButton#updateButton {
+                color: #ffffff;
+                background: #5369c8;
+                border: 1px solid #5369c8;
+            }
+            QPushButton#updateButton:hover {
+                background: #4359b8;
+            }
+            QPushButton#laterButton {
+                color: #536078;
+                background: #ffffff;
+                border: 1px solid #d8deea;
+            }
+            QPushButton#laterButton:hover {
+                background: #eef1f7;
+            }
+        """)
 
-        box.exec()
-        return box.clickedButton() is update_button
+        root = QVBoxLayout(dialog)
+        root.setContentsMargins(18, 18, 18, 16)
+        root.setSpacing(12)
+
+        hero = QWidget()
+        hero.setObjectName("hero")
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(18, 15, 18, 15)
+        hero_layout.setSpacing(4)
+
+        title = QLabel("發現菲比提醒新版本")
+        title.setObjectName("title")
+        subtitle = QLabel("有新功能與改善內容可以更新囉！")
+        subtitle.setObjectName("subtitle")
+        hero_layout.addWidget(title)
+        hero_layout.addWidget(subtitle)
+        root.addWidget(hero)
+
+        version_card = QWidget()
+        version_card.setObjectName("versionCard")
+        version_layout = QHBoxLayout(version_card)
+        version_layout.setContentsMargins(16, 12, 16, 12)
+        version_layout.setSpacing(0)
+
+        current_box = QVBoxLayout()
+        current_box.setSpacing(3)
+        current_caption = QLabel("目前版本")
+        current_caption.setObjectName("muted")
+        current_value = QLabel(str(APP_VERSION))
+        current_value.setObjectName("version")
+        current_box.addWidget(current_caption)
+        current_box.addWidget(current_value)
+
+        latest_box = QVBoxLayout()
+        latest_box.setSpacing(3)
+        latest_caption = QLabel("最新版本")
+        latest_caption.setObjectName("muted")
+        latest_value = QLabel(str(latest_version).lstrip("v"))
+        latest_value.setObjectName("version")
+        latest_box.addWidget(latest_caption)
+        latest_box.addWidget(latest_value)
+
+        version_layout.addLayout(current_box)
+        version_layout.addStretch(1)
+        arrow = QLabel("→")
+        arrow.setStyleSheet("color: #9aa6bb; font-size: 18px; font-weight: 600;")
+        version_layout.addWidget(arrow)
+        version_layout.addStretch(1)
+        version_layout.addLayout(latest_box)
+        root.addWidget(version_card)
+
+        notes_card = QWidget()
+        notes_card.setObjectName("notesCard")
+        notes_layout = QVBoxLayout(notes_card)
+        notes_layout.setContentsMargins(14, 12, 14, 10)
+        notes_layout.setSpacing(7)
+
+        notes_title = QLabel("本次更新內容")
+        notes_title.setObjectName("sectionTitle")
+        notes_layout.addWidget(notes_title)
+
+        notes_view = QTextBrowser()
+        notes_view.setOpenExternalLinks(True)
+        notes_view.setReadOnly(True)
+        notes_view.setMarkdown(
+            str(release_notes or "").strip()
+            or "此版本沒有提供更新說明。"
+        )
+        notes_view.setMinimumHeight(170)
+        notes_layout.addWidget(notes_view, 1)
+        root.addWidget(notes_card, 1)
+
+        question = QLabel("要現在更新到最新版本嗎？")
+        question.setObjectName("question")
+        root.addWidget(question)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+
+        later_button = QPushButton("稍後提醒")
+        later_button.setObjectName("laterButton")
+        later_button.clicked.connect(dialog.reject)
+
+        update_button = QPushButton("立即更新")
+        update_button.setObjectName("updateButton")
+        update_button.setDefault(True)
+        update_button.clicked.connect(dialog.accept)
+
+        buttons.addWidget(later_button)
+        buttons.addWidget(update_button)
+        root.addLayout(buttons)
+
+        return dialog.exec() == QDialog.DialogCode.Accepted
 
     except Exception:
         return False
-
 
 _UPDATE_CONTROLLER = None
 
