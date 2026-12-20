@@ -2791,6 +2791,7 @@ class DailyWidget(
             self.update()
 
     def check_exe_tasks(self):
+
         """指定或內建遊戲程序連續執行滿 180 秒，自動完成對應事件。"""
         if sys.platform != "win32":
             return
@@ -2838,6 +2839,7 @@ class DailyWidget(
             (i, expected_process(t))
             for i, t in enumerate(self.tasks)
             if not t.get("completed", False) and expected_process(t)
+
         ]
         if not configured:
             self.exe_running_since.clear()
