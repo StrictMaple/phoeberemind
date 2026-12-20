@@ -1,4 +1,4 @@
-name: Build and Release
+name: 菲比提醒自動建置與發布
 
 on:
   push:
@@ -59,8 +59,8 @@ jobs:
       - name: Verify build
         shell: cmd
         run: |
-          if not exist "dist\PhoebeReminder.exe" exit /b 1
-          if not exist "dist\PhoebeReminder_Updater.exe" exit /b 1
+          if not exist "dist\\PhoebeReminder.exe" exit /b 1
+          if not exist "dist\\PhoebeReminder_Updater.exe" exit /b 1
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
