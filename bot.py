@@ -10,6 +10,8 @@ import urllib.request
 import urllib.error
 import tempfile
 import threading
+import csv
+import io
 
 from datetime import datetime, date
 
@@ -47,6 +49,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QTimeEdit,
+    QFileDialog,
 )
 
 
@@ -77,7 +80,7 @@ if sys.platform == "win32":
 # =========================================================
 
 APP_NAME = "菲比提醒"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 
 GITHUB_OWNER = "StrictMaple"
 GITHUB_REPO = "phoeberemind"
@@ -901,6 +904,10 @@ def normalize_tasks(
                         None
                     ),
 
+                "exe_path": str(
+                    task.get("exe_path", "") or ""
+                ),
+
                 "notification_tag":
                     str(
                         task.get(
@@ -1682,6 +1689,10 @@ class DailyWidget(
 
                 changed = True
 
+            if "exe_path" not in task:
+                task["exe_path"] = ""
+                changed = True
+
         if changed:
 
             self.save_all()
@@ -1703,6 +1714,9 @@ class DailyWidget(
         # =================================================
 
         self.reminder_mode = False
+
+        # 每個事件的 EXE 連續執行計時起點
+        self.exe_running_since = {}
 
         # 20 秒倒數 Timer
         self.reminder_mode_timer = QTimer(
@@ -1827,6 +1841,7 @@ class DailyWidget(
         self.check_new_day()
 
         self.check_reminders()
+        self.check_exe_tasks()
 
         self.update()
 
@@ -2515,6 +2530,16 @@ class DailyWidget(
         )
 
 
+    def get_exe_location_rect(self, index):
+        top = TASK_START_Y + index * TASK_HEIGHT
+        return QRect(
+            self.width() - 166,
+            top + (TASK_HEIGHT - 26) // 2,
+            72,
+            26
+        )
+
+
     # =====================================================
     # Reminder Time
     # =====================================================
@@ -2587,6 +2612,124 @@ class DailyWidget(
                 return index
 
         return -1
+
+
+    # =====================================================
+    # EXE 定位與自動完成
+    # =====================================================
+
+    def choose_task_exe(self, index):
+        if not (0 <= index < len(self.tasks)):
+            return
+        task = self.tasks[index]
+        current = task.get("exe_path", "")
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            f"選擇「{task.get('text', '事件')}」的執行檔",
+            os.path.dirname(current) if current else "",
+            "Windows 執行檔 (*.exe);;所有檔案 (*.*)"
+        )
+        if path:
+            task["exe_path"] = os.path.abspath(path)
+            self.exe_running_since.pop(index, None)
+            self.save_all()
+            self.update()
+
+    def check_exe_tasks(self):
+        """指定或內建遊戲程序連續執行滿 180 秒，自動完成對應事件。"""
+        if sys.platform != "win32":
+            return
+
+        # 內建遊戲名稱與實際 Windows 程序名稱對照。
+        # 名稱採完整比對，英文大小寫不敏感；手動定位的 EXE 優先。
+        builtin_games = {
+            "鳴潮": {
+                "鳴潮", "鸣潮", "wuthering waves"
+            },
+            "異環": {
+                "異環", "异环", "nte", "neverness to everness"
+            },
+            "藍色星原": {
+                "藍色星原", "藍色星原:旅謠", "藍色星原：旅謠",
+                "蓝色星原", "蓝色星原：旅谣", "azurpromilia", "藍原"
+            },
+            "終末地": {
+                "終末地", "明日方舟：終末地", "arknights: endfield"
+            },
+            "白銀之城": {
+                "白銀之城", "白銀", "silver palace"
+            },
+        }
+        builtin_processes = {
+            "鳴潮": "Client-Win64-Shipping.exe",
+            "異環": "HTGame.exe",
+            "藍色星原": "AzurPromilia.exe",
+            "終末地": "Endfield.exe",
+            "白銀之城": "SilverPalaceLauncherGlobal.exe",
+        }
+
+        def expected_process(task):
+            manual_path = str(task.get("exe_path", "") or "").strip()
+            if manual_path:
+                return os.path.basename(manual_path).casefold()
+
+            task_name = str(task.get("text", "")).strip().casefold()
+            for game_key, aliases in builtin_games.items():
+                if task_name in {name.casefold() for name in aliases}:
+                    return builtin_processes[game_key].casefold()
+            return ""
+
+        configured = [
+            (i, expected_process(t))
+            for i, t in enumerate(self.tasks)
+            if not t.get("completed", False) and expected_process(t)
+        ]
+        if not configured:
+            self.exe_running_since.clear()
+            return
+
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                encoding="mbcs",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=5,
+                check=False
+            )
+            running_names = set()
+            for row in csv.reader(io.StringIO(result.stdout)):
+                if row:
+                    running_names.add(row[0].strip().lower())
+        except Exception:
+            return
+
+        now = datetime.now()
+        active_indices = set()
+        changed = False
+        for index, exe_name in configured:
+            if exe_name in running_names:
+                active_indices.add(index)
+                if index not in self.exe_running_since:
+                    self.exe_running_since[index] = now
+                elif (now - self.exe_running_since[index]).total_seconds() >= 180:
+                    self.tasks[index]["completed"] = True
+                    self.exe_running_since.pop(index, None)
+                    changed = True
+            else:
+                self.exe_running_since.pop(index, None)
+
+        # 清除已刪除或已取消定位的事件計時
+        valid_indices = {i for i, _ in configured}
+        for index in list(self.exe_running_since):
+            if index not in valid_indices or index not in active_indices:
+                self.exe_running_since.pop(index, None)
+
+        if changed:
+            self.save_all()
+            self.update()
 
 
     # =====================================================
@@ -3374,6 +3517,8 @@ class DailyWidget(
                 self.get_reminder_time_rect(index).contains(pos)
                 or
                 self.get_switch_hit_rect(index).contains(pos)
+                or
+                self.get_exe_location_rect(index).contains(pos)
             ):
                 return
 
@@ -3569,6 +3714,15 @@ class DailyWidget(
                         index
                     )
 
+                    return
+
+            # ---------------------------------------------
+            # EXE 定位位置
+            # ---------------------------------------------
+
+            for index in range(len(self.tasks)):
+                if self.get_exe_location_rect(index).contains(pos):
+                    self.choose_task_exe(index)
                     return
 
             # ---------------------------------------------
@@ -4445,7 +4599,7 @@ class DailyWidget(
         painter.drawText(
             reminder_rect,
             Qt.AlignmentFlag.AlignCenter,
-            "提醒"
+            "設定"
         )
 
         # =================================================
@@ -4724,7 +4878,7 @@ class DailyWidget(
                 -
                 text_left
                 -
-                90
+                174
             )
 
         else:
@@ -4918,6 +5072,22 @@ class DailyWidget(
         # =================================================
 
         else:
+
+            # EXE 定位按鈕
+            location_rect = self.get_exe_location_rect(index)
+            has_exe = bool(task.get("exe_path"))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(65, 112, 150) if has_exe else QColor(75, 75, 75))
+            painter.drawRoundedRect(location_rect, 5, 5)
+            location_font = QFont(FONT_NAME, 8)
+            location_font.setBold(True)
+            painter.setFont(location_font)
+            painter.setPen(QPen(WHITE))
+            painter.drawText(
+                location_rect,
+                Qt.AlignmentFlag.AlignCenter,
+                "已定位" if has_exe else "定位位置"
+            )
 
             switch_rect = (
                 self.get_switch_rect(
