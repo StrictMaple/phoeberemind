@@ -321,7 +321,8 @@ class _UpdateController(QObject):
                 [
                     updater_exe,
                     current_exe,
-                    new_exe
+                    new_exe,
+                    str(os.getpid())
                 ],
                 cwd=os.path.dirname(current_exe),
                 creationflags=getattr(
