@@ -379,12 +379,12 @@ def _show_update_question(latest_version, release_notes):
                 color: #e7edff;
                 font-size: 10pt;
             }
-            QFrame#hero {
+            QWidget#hero {
                 background: #5369c8;
                 border: none;
                 border-radius: 14px;
             }
-            QFrame#versionCard, QFrame#notesCard {
+            QWidget#versionCard, QWidget#notesCard {
                 background: #ffffff;
                 border: 1px solid #e4e9f2;
                 border-radius: 12px;
