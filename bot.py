@@ -10,6 +10,7 @@ import urllib.request
 import urllib.error
 import tempfile
 import threading
+import time
 import csv
 import io
 
@@ -316,13 +317,20 @@ class _UpdateController(QObject):
             self.update_error.emit(message)
 
     def _launch_updater(self, current_exe, new_exe, updater_exe):
+        ready_file = updater_exe + ".ready"
         try:
-            subprocess.Popen(
+            try:
+                os.remove(ready_file)
+            except FileNotFoundError:
+                pass
+
+            updater = subprocess.Popen(
                 [
                     updater_exe,
                     current_exe,
                     new_exe,
-                    str(os.getpid())
+                    str(os.getpid()),
+                    ready_file
                 ],
                 cwd=os.path.dirname(current_exe),
                 creationflags=getattr(
@@ -332,7 +340,22 @@ class _UpdateController(QObject):
                 )
             )
 
-            QApplication.quit()
+            # 只有確認更新器已啟動並回報就緒後才關閉主程式。
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                QApplication.processEvents()
+                if os.path.isfile(ready_file):
+                    QApplication.quit()
+                    return
+                exit_code = updater.poll()
+                if exit_code is not None:
+                    raise RuntimeError(
+                        f"更新程式啟動後立即結束（代碼 {exit_code}）。"
+                    )
+                time.sleep(0.1)
+
+            updater.terminate()
+            raise TimeoutError("更新程式啟動逾時，菲比提醒仍保持開啟。")
 
         except Exception as exc:
             self._show_update_error(

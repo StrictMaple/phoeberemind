@@ -3,7 +3,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import traceback
 
 
 def wait_for_process_exit(pid, timeout=180):
@@ -68,6 +70,32 @@ def replace_executable(old_exe, new_exe):
     return backup_exe
 
 
+def write_update_error(message):
+    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    log_dir = os.path.join(base, "PhoebeReminder")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "update_error.txt")
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write(message)
+        return log_path
+    except OSError:
+        return None
+
+
+def show_update_error(message):
+    if os.name == "nt":
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                message,
+                "菲比提醒更新失敗",
+                0x10 | 0x1000
+            )
+        except Exception:
+            pass
+
+
 def main():
     if len(sys.argv) < 4:
         return 2
@@ -78,19 +106,28 @@ def main():
         parent_pid = int(sys.argv[3])
     except (TypeError, ValueError):
         parent_pid = 0
+    ready_file = os.path.abspath(sys.argv[4]) if len(sys.argv) >= 5 else ""
 
     try:
+        if ready_file:
+            with open(ready_file, "w", encoding="utf-8") as f:
+                f.write(str(os.getpid()))
+
         wait_for_process_exit(parent_pid)
         backup_exe = replace_executable(old_exe, new_exe)
 
-        # 從原安裝路徑啟動新版，工作目錄也維持原位置。
-        subprocess.Popen(
+        # 從原安裝路徑啟動新版，並確認它沒有立即失敗。
+        updated = subprocess.Popen(
             [old_exe],
             cwd=os.path.dirname(old_exe),
             close_fds=True
         )
+        time.sleep(2)
+        if updated.poll() is not None:
+            raise RuntimeError(
+                f"新版主程式啟動後立即結束（代碼 {updated.returncode}）。"
+            )
 
-        # 暫存下載檔可刪除；.old 備份保留，避免新版啟動異常時無法復原。
         try:
             os.remove(new_exe)
         except OSError:
@@ -98,8 +135,8 @@ def main():
 
         return 0
 
-    except Exception as exc:
-        # 若替換或啟動失敗，盡可能還原舊版。
+    except Exception:
+        error_text = traceback.format_exc()
         backup_exe = old_exe + ".old"
         try:
             if os.path.isfile(backup_exe):
@@ -112,18 +149,13 @@ def main():
                     close_fds=True
                 )
         except Exception:
-            pass
+            error_text += "\n還原舊版時也發生錯誤：\n" + traceback.format_exc()
 
-        # 更新錯誤寫入安裝目錄，方便排查。
-        try:
-            with open(
-                os.path.join(os.path.dirname(old_exe), "update_error.txt"),
-                "w",
-                encoding="utf-8"
-            ) as f:
-                f.write(str(exc))
-        except Exception:
-            pass
+        log_path = write_update_error(error_text)
+        message = "更新失敗，已嘗試還原原版本。\n\n" + error_text
+        if log_path:
+            message += "\n更新記錄：" + log_path
+        show_update_error(message)
         return 1
 
     finally:

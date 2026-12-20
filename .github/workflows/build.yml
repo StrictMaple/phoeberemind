@@ -68,20 +68,31 @@ jobs:
         shell: pwsh
         run: |
           $currentTag = "${{ github.ref_name }}"
-          $tags = @(git tag --list "v*" --sort=-version:refname)
-          $previousTag = $tags | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
-
-          if ($previousTag) {
-            $commits = @(git log "$previousTag..$currentTag" --pretty=format:"- %s")
+          if ($currentTag -eq "v1.0.2") {
+            $lines = @(
+              "最新版本更新內容：",
+              "",
+              "## 1.0.2更新",
+              "",
+              "* 新增遊戲自動完成功能(當開啟時間3分鐘以上則會自動完成)",
+              "* 自動偵測 目前支援 鳴潮 異環 終末地 藍色星原 白銀之城"
+            )
           } else {
-            $commits = @(git log $currentTag --pretty=format:"- %s")
-          }
+            $tags = @(git tag --list "v*" --sort=-version:refname)
+            $previousTag = $tags | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
 
-          $lines = @("## ${currentTag}", "", "### 更新內容", "")
-          if ($commits.Count -gt 0) {
-            $lines += $commits
-          } else {
-            $lines += "- 本次版本更新"
+            if ($previousTag) {
+              $commits = @(git log "$previousTag..$currentTag" --pretty=format:"- %s")
+            } else {
+              $commits = @(git log $currentTag --pretty=format:"- %s")
+            }
+
+            $lines = @("## ${currentTag}", "", "### 更新內容", "")
+            if ($commits.Count -gt 0) {
+              $lines += $commits
+            } else {
+              $lines += "- 本次版本更新"
+            }
           }
           $lines | Set-Content -Path RELEASE_NOTES.md -Encoding utf8
 
